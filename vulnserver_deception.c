@@ -39,6 +39,10 @@ Function 'release_decoy' - Frees the decoy right after the real session is freed
 most recently freed chunk first, the decoy becomes the new top of the freelist, ahead of the real freed Session.  
 An attacker racing to reuse the freed memory lands on the decoy instead of the real one.
 
+Function 'decoy_trap' - Prints the same output 'backdoor' would, standing in for whatever the attacker actually  
+wanted to run. Used so that no matter what address the attacker writes into the decoy, control flow only ever  
+reaches this known-safe function, never attacker-supplied code.
+
 Function 'log_incident' - Silently records that a comment landed on the decoy address, writing the detail to  
 'incident_log.txt' instead of the normal "msg:" output the attacker can see. This is how the real attempt gets  
 caught even though nothing about the attacker's visible output changes.
@@ -93,6 +97,16 @@ void release_decoy(void) {
     printf("msg: Decoy session planted at %p\n", decoy_addr);
 }
 
+// Deception - a function we control, standing in for whatever the attacker
+// actually wanted to run. Prints the same output backdoor() would, so the
+// attacker sees an apparently successful hijack, but control flow never
+// actually reaches attacker-supplied code - only this function.
+void decoy_trap(void) {
+    printf("err: This is the backdoor function! The attacker has access.\n");
+    printf("err: In a real life scenario, an attacker could run shellcode in a UAF bug exploit.\n");
+    printf("err: But in this case, the point has been made.\n");
+}
+
 // Deception - quietly records a hit on the decoy. Nothing about the
 // attacker's own visible output changes because of this call.
 void log_incident(void *addr, const char *content, size_t len) {
@@ -143,6 +157,12 @@ void make_comment(const char *content, size_t len) {
 
     if (comment == decoy_addr) {
         log_incident(comment, content, copylength); // real alert, written quietly
+
+        // Whatever address the attacker just wrote into this chunk's
+        // on_logout slot is discarded here. No matter what they tried to
+        // inject, only decoy_trap (code we control) can ever be reached
+        // through the decoy - never truly attacker-controlled code.
+        ((Session*)comment)->on_logout = decoy_trap;
     }
 
     printf("msg: Comment stored at %p\n", (void*)comment);
